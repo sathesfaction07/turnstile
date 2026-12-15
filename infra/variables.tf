@@ -32,6 +32,12 @@ variable "resource_url" {
   description = "The gateway's public MCP URL behind Apigee; agent tokens must be issued for it."
 }
 
+variable "internal_hosts" {
+  type        = list(string)
+  description = "Host names Apigee uses for the gateway (apigee/environments/*/targetservers.json)."
+  default     = ["turnstile.internal.example.com"]
+}
+
 variable "image_tag" {
   type    = string
   default = "latest"

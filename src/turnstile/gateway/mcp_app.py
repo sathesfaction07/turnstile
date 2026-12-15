@@ -11,11 +11,13 @@ JWTs; the registry of static token hashes stands in for that here.
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlparse
 
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
+from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 
 from turnstile.gateway.core import Gateway, GatewayError
@@ -123,6 +125,17 @@ def build_server(gateway: Gateway, registry: Registry, resource_url: str) -> MCP
     return server
 
 
-def create_app(gateway: Gateway, registry: Registry, resource_url: str) -> Starlette:
+def create_app(
+    gateway: Gateway, registry: Registry, resource_url: str, allowed_hosts: tuple[str, ...] = ()
+) -> Starlette:
+    """The SDK answers 421 to any Host it was not told about, and by default it knows only
+    localhost. So the public host, and the one Apigee uses for its target, must be listed."""
+    hosts = sorted({urlparse(resource_url).netloc, *allowed_hosts})
     server = build_server(gateway, registry, resource_url)
-    return server.streamable_http_app(stateless_http=True, json_response=True)
+    return server.streamable_http_app(
+        stateless_http=True,
+        json_response=True,
+        transport_security=TransportSecuritySettings(
+            allowed_hosts=[*hosts, "127.0.0.1:*", "localhost:*", "[::1]:*"]
+        ),
+    )

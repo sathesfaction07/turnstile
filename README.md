@@ -153,6 +153,10 @@ portfolio runs at zero cost, and Apigee, Cloud Run and VPC connectors all need b
   choices and less to probe.
 - **Tokens are static.** Production needs the customer's identity provider and JWT
   verification. The `TokenVerifier` interface is where that plugs in.
+- **Deployed host names were a blind spot.** Until December 2026 every test called localhost, and
+  the gateway answered 421 to any other name, so it would have refused all traffic once deployed.
+  `tests/test_deployed_hosts.py` now covers the public name and Apigee's. It has still not been
+  deployed.
 - **The audit log is in memory.** In production it would go to Cloud Logging, with a log sink
   to BigQuery for the security team.
 

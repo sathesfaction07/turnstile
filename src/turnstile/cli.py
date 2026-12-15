@@ -41,7 +41,9 @@ def create_gateway_app():
         password=os.environ.get("LEGACY_PASSWORD", "legacy-password"),
     )
     resource = os.environ.get("TURNSTILE_RESOURCE_URL", "http://127.0.0.1:8080/mcp")
-    return create_app(Gateway(pas, AuditLog()), registry, resource_url=resource)
+    listed = os.environ.get("TURNSTILE_ALLOWED_HOSTS", "").split(",")
+    hosts = tuple(h.strip() for h in listed if h.strip())
+    return create_app(Gateway(pas, AuditLog()), registry, resource, hosts)
 
 
 def _serve(args: argparse.Namespace) -> int:

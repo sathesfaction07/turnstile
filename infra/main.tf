@@ -128,6 +128,12 @@ resource "google_cloud_run_v2_service" "gateway" {
         name  = "TURNSTILE_RESOURCE_URL"
         value = var.resource_url
       }
+      # Apigee calls the gateway by its target server's host. A name that is not listed here, or
+      # in the resource URL, is answered with 421.
+      env {
+        name  = "TURNSTILE_ALLOWED_HOSTS"
+        value = join(",", var.internal_hosts)
+      }
       volume_mounts {
         name       = "registry"
         mount_path = "/secrets/registry"
