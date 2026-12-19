@@ -1,5 +1,23 @@
 # Turnstile
 
+## In plain words
+
+Three teams at an insurance company wanted AI assistants that look up policies and file claims. All of
+that lives in a 15-year-old system nobody dares to change, and the security team said no to all three.
+
+- **Why it matters:** the old system shows everyone's social security numbers, files a claim twice if
+  a request is repeated, and refuses everyone when more than four requests arrive at once.
+- **Why the usual fix isn't enough:** those weaknesses belong to this one system, so no product on the
+  shelf protects against them.
+- **What this does:** gives every AI assistant one guarded door. Each has to show who it is, sees only
+  what its job needs, and needs a person's yes before filing anything.
+- **Result:** 16 of 16 attacks stopped, and all 5 normal tasks still worked. Tested with a scripted
+  assistant, not yet with live customers.
+- **Why a forward deployed engineer:** the weaknesses only show up when someone works with the system
+  itself, and the old system can't be changed to fix them.
+
+## For engineers
+
 An MCP gateway that lets AI agents use a 15-year-old policy administration system without
 being able to break it, leak from it, or act as someone else in it. Agents connect over the
 Model Context Protocol. Behind the gateway is a SOAP service with session tickets,
