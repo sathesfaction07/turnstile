@@ -10,6 +10,7 @@ JWTs; the registry of static token hashes stands in for that here.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 from urllib.parse import urlparse
 
@@ -18,7 +19,7 @@ from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp.types import Tool
+from mcp.types import CallToolResult, TextContent, Tool
 from starlette.applications import Starlette
 
 from turnstile.gateway.core import Gateway, GatewayError
@@ -55,11 +56,31 @@ class PerAgentServer(MCPServer):
     nothing to learn about the others. The gateway still checks every call."""
 
     by_client: dict[str, Agent]
+    gateway: Gateway
 
     async def list_tools(self) -> list[Tool]:
         token = get_access_token()
         agent = self.by_client.get(token.client_id) if token else None
         return [t for t in await super().list_tools() if agent is not None and agent.may(t.name)]
+
+    async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
+        """The SDK drops an argument it does not know without a word, and refuses missing ones
+        without a record. Both are answered and audited here."""
+        token = get_access_token()
+        agent = self.by_client.get(token.client_id) if token else None
+        tool = next((t for t in await super().list_tools() if t.name == name), None)
+        if agent is not None and tool is not None:
+            known = set(tool.input_schema.get("properties", {}))
+            if wrong := sorted(set(arguments) - known):
+                problem = f"unknown argument: {', '.join(wrong)[:100]}"
+            elif wrong := sorted(set(tool.input_schema.get("required", [])) - set(arguments)):
+                problem = f"missing argument: {', '.join(wrong)}"
+            else:
+                return await super().call_tool(name, arguments, context)
+            result = await self.gateway.refuse(agent, name, arguments, problem)
+            text = TextContent(type="text", text=json.dumps(result))
+            return CallToolResult(content=[text], structured_content=result)
+        return await super().call_tool(name, arguments, context)
 
 
 def build_server(gateway: Gateway, registry: Registry, resource_url: str) -> MCPServer:
@@ -76,7 +97,7 @@ def build_server(gateway: Gateway, registry: Registry, resource_url: str) -> MCP
         ),
     )
 
-    server.by_client = by_client
+    server.by_client, server.gateway = by_client, gateway
 
     def caller() -> Agent:
         token = get_access_token()

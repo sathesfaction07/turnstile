@@ -6,7 +6,7 @@ from datetime import timedelta
 
 import pytest
 
-from turnstile.attacks import ANALYTICS, CLAIMS, SERVICE, serving, tool_names
+from turnstile.attacks import ANALYTICS, CLAIMS, SERVICE, call, serving, tool_names
 from turnstile.gateway.core import EXTRACT_MAX_AGE_S, KEEP_S
 from turnstile.gateway.pas_client import LegacyError
 from turnstile.legacy.soap import Faults
@@ -315,3 +315,13 @@ def test_the_audit_record_is_also_written_out(capsys):
         "get_policy",
         "ok",
     )
+
+
+def test_an_unknown_or_missing_argument_is_refused_and_recorded():
+    st = local_stack()
+    number = active(st).policy_no
+    with serving(st) as url:
+        for args in ({"policy_number": number, "include_ssn": True}, {}):
+            r = asyncio.run(call(url, CLAIMS, "get_policy", args))
+            assert r["code"] == "invalid" and "argument" in r["error"]
+    assert [e["code"] for e in st.gateway.audit.entries] == ["invalid"] * 2

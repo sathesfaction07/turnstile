@@ -201,6 +201,14 @@ class Gateway:
             )
         return result
 
+    async def refuse(
+        self, agent: Agent, tool: str, args: dict[str, Any], problem: str
+    ) -> dict[str, Any]:
+        async def go() -> dict[str, Any]:
+            raise _invalid(problem)
+
+        return await self._run(agent, tool, args, go)
+
     # -- reads -------------------------------------------------------------------------------
     async def search_policies(
         self, agent: Agent, last_name: str, date_of_birth: str

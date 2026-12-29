@@ -180,7 +180,7 @@ covers MCP over HTTP, auth, checks, redaction and audit, against the legacy clie
 
 ```bash
 pip install -e ".[dev,agent]"
-pytest                                        # 79 tests, including the attack suite over HTTP
+pytest                                        # 80 tests, including the attack suite over HTTP
 turnstile report                              # regenerates reports/attack-report.md
 
 turnstile serve-legacy --port 8090            # the mock policy system
@@ -224,6 +224,7 @@ this is fixed, and `tests/test_found_by_reading.py` holds a test for each:
 | The nightly list was read once and then used for as long as the gateway ran, with that moment given as its age | Read again every six hours; its age is the time it was written |
 | A gateway started without its list of agents accepted the development tokens printed in this README | It refuses to start |
 | An amount of "Infinity" broke the call, and it was not in the audit log | Refused with a reason; every call is recorded |
+| An argument a tool does not have was dropped without a word, and a missing one was not recorded | Both are refused with its name, and recorded |
 | Calls outside an agent's scope did not count towards its rate limit | They count |
 
 ## Not done yet
