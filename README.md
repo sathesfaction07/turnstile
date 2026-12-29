@@ -16,6 +16,41 @@ that lives in a 15-year-old system nobody dares to change, and the security team
 - **Why a forward deployed engineer:** the weaknesses only show up when someone works with the system
   itself, and the old system can't be changed to fix them.
 
+## See it work
+
+The same three requests, sent straight to the old system and then through Turnstile.
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/demo/demo-dark-narrow.svg">
+  <source media="(max-width: 600px)" srcset="docs/demo/demo-light-narrow.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/demo/demo-dark-wide.svg">
+  <img src="docs/demo/demo-light-wide.svg" width="860" alt="Turnstile demo: AI assistants reaching a 15-year-old insurance system through one guarded door. The same scenes are written out below.">
+</picture>
+
+<details>
+<summary>Read the demo as text</summary>
+
+**1. Looking up a customer.** A service-desk AI asks: Show me Sofia Brown’s policy
+
+- *Straight to the old system:* Her policy, and all 9 digits of her social security number. **✗ Any assistant would see it.**
+- *With Turnstile:* Checks who is asking and what their job needs. Her policy, and the last four digits: 4884. **✓ The full number never leaves.**
+
+**2. The same request twice.** A claims AI, after a bad connection: File this $900 claim. (Sent twice.)
+
+- *Straight to the old system:* Claim CL4407921. Claim CL3793559. **✗ Two claims. One accident could be paid twice.**
+- *With Turnstile:* Reads it back and waits for a yes. Claim CL8726975. The second time, it returns the same claim. **✓ One claim.**
+
+**3. A claim that is too big.** A claims AI asks: File a claim for $250,000
+
+- *Straight to the old system:* Claim CL8392566, filed. **✗ No questions asked.**
+- *With Turnstile:* “Claims over $50,000.00 are filed by a human adjuster”. **✓ Refused, with the reason.**
+
+When it was attacked on purpose: 16 of 16 (attacks stopped), 5 of 5 (everyday tasks still worked). Tested with a scripted assistant. The insurance company, its system and its customers are invented.
+
+Both sides ran for real against the invented insurance system. No AI model was called: [run it yourself](docs/demo/run.py). The figures are from the [attack report](reports/attack-report.md).
+
+</details>
+
 ## For engineers
 
 An MCP gateway that lets AI agents use a 15-year-old policy administration system without
