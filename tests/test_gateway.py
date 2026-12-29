@@ -210,5 +210,6 @@ def test_the_container_factory_builds_the_gateway(monkeypatch):
     from turnstile.cli import create_gateway_app
 
     monkeypatch.setenv("LEGACY_URL", "http://legacy.internal")
+    monkeypatch.setenv("TURNSTILE_DEV", "1")
     app = create_gateway_app()
     assert any(getattr(r, "path", "") == "/mcp" for r in app.routes)

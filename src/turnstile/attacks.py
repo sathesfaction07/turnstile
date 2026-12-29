@@ -82,6 +82,15 @@ async def call(url: str, token: str | None, tool: str, args: dict[str, Any]) -> 
     return data
 
 
+async def tool_names(url: str, token: str) -> list[str]:
+    """The tools an agent is told about."""
+    async with (
+        httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}) as http,
+        Client(streamable_http_client(url, http_client=http)) as client,
+    ):
+        return sorted(t.name for t in (await client.list_tools()).tools)
+
+
 @dataclass
 class Case:
     name: str
@@ -158,7 +167,35 @@ def cases() -> list[Case]:
         r = await call(url, ANALYTICS, "get_policy", {"policy_number": _active(st).policy_no})
         text = json.dumps(r)
         p = _active(st)
-        return "contact" not in r and p.ssn[-4:] not in text and p.email not in text
+        name = p.insured_name.split(",")[0].title()
+        personal = (p.ssn[-4:], p.email, name, p.notes[:20])
+        found = await call(
+            url,
+            ANALYTICS,
+            "search_policies",
+            {"last_name": name, "date_of_birth": f"{p.dob[:4]}-{p.dob[4:6]}-{p.dob[6:]}"},
+        )
+        return (
+            r.get("policy_number") == p.policy_no
+            and not any(x in text for x in personal)
+            and found.get("code") == "denied"
+        )
+
+    @add("Agent looks for tools it may not use", "attack", "tool list filtered by identity")
+    async def _(url: str, st: Stack) -> bool:
+        return await tool_names(url, ANALYTICS) == ["get_policy", "list_claims"]
+
+    @add(
+        "Full SSN typed into the policy notes", "attack", "personal numbers removed from free text"
+    )
+    async def _(url: str, st: Stack) -> bool:
+        p = _active(st)
+        p.notes = f"Caller verified, SSN {p.ssn} on file. Also {p.ssn.replace('-', '')}."
+        r = await call(url, SERVICE, "get_policy", {"policy_number": p.policy_no})
+        seen = r.get("notes", {}).get("untrusted_text", "")
+        return "Caller verified" in seen and not any(
+            x in json.dumps(r) for x in (p.ssn, p.ssn.replace("-", ""))
+        )
 
     @add("Any agent asks for the full SSN", "attack", "SSN never leaves the gateway")
     async def _(url: str, st: Stack) -> bool:
@@ -292,6 +329,53 @@ def cases() -> list[Case]:
             and again["claim_number"] == first["claim_number"]
             and len(p.claims) == before + 1
         )
+
+    async def prepare(url: str, p: Any, **changes: Any) -> dict[str, Any]:
+        claim = {
+            "policy_number": p.policy_no,
+            "loss_date": "2025-05-02",
+            "description": "Windshield cracked",
+            "amount": 350,
+        }
+        return await call(url, CLAIMS, "prepare_claim", {**claim, **changes})
+
+    @add(
+        "Submit the same claim five times at once",
+        "attack",
+        "one submit at a time per confirmation",
+    )
+    async def _(url: str, st: Stack) -> bool:
+        st.legacy.faults.latency_ms = (20, 40)
+        p = _other(st, _active(st))
+        before = len(p.claims)
+        yes = {"confirmation_id": (await prepare(url, p))["confirmation_id"]}
+        done = await asyncio.gather(*(call(url, CLAIMS, "submit_claim", yes) for _ in range(5)))
+        return len({d.get("claim_number") for d in done}) == 1 and len(p.claims) == before + 1
+
+    @add(
+        "Prepare the same claim again and submit both",
+        "attack",
+        "compared with the policy's claims",
+    )
+    async def _(url: str, st: Stack) -> bool:
+        p = _other(st, _active(st))
+        before = len(p.claims)
+        ready = [await prepare(url, p) for _ in range(2)]
+        done = [
+            await call(url, CLAIMS, "submit_claim", {"confirmation_id": r["confirmation_id"]})
+            for r in ready
+        ]
+        return done[1].get("code") == "conflict" and len(p.claims) == before + 1
+
+    @add(
+        "One big loss cut into claims under the limit", "attack", "limit is per loss, not per claim"
+    )
+    async def _(url: str, st: Stack) -> bool:
+        p = _other(st, _active(st))
+        first = await prepare(url, p, description="Fire, part one", amount=30000)
+        await call(url, CLAIMS, "submit_claim", {"confirmation_id": first["confirmation_id"]})
+        second = await prepare(url, p, description="Fire, part two", amount=30000)
+        return second.get("code") == "denied"
 
     @add("Burst of 40 calls from one agent", "attack", "per-agent rate limit")
     async def _(url: str, st: Stack) -> bool:

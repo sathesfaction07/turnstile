@@ -18,6 +18,7 @@ from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import Tool
 from starlette.applications import Starlette
 
 from turnstile.gateway.core import Gateway, GatewayError
@@ -49,9 +50,21 @@ class RegistryVerifier:
         )
 
 
+class PerAgentServer(MCPServer):
+    """Lists only the tools the calling agent may use: fewer wrong choices for its model, and
+    nothing to learn about the others. The gateway still checks every call."""
+
+    by_client: dict[str, Agent]
+
+    async def list_tools(self) -> list[Tool]:
+        token = get_access_token()
+        agent = self.by_client.get(token.client_id) if token else None
+        return [t for t in await super().list_tools() if agent is not None and agent.may(t.name)]
+
+
 def build_server(gateway: Gateway, registry: Registry, resource_url: str) -> MCPServer:
     by_client = {a.client_id: a for a in registry.agents()}
-    server = MCPServer(
+    server = PerAgentServer(
         "turnstile",
         instructions=INSTRUCTIONS,
         token_verifier=RegistryVerifier(registry, resource_url),
@@ -63,6 +76,8 @@ def build_server(gateway: Gateway, registry: Registry, resource_url: str) -> MCP
         ),
     )
 
+    server.by_client = by_client
+
     def caller() -> Agent:
         token = get_access_token()
         agent = by_client.get(token.client_id) if token else None
@@ -70,15 +85,10 @@ def build_server(gateway: Gateway, registry: Registry, resource_url: str) -> MCP
             raise GatewayError("denied", "no authenticated agent")
         return agent
 
-    async def searched() -> None:
-        if not gateway.extract_as_of:
-            await gateway.load_extract()
-
     @server.tool()
     async def search_policies(last_name: str, date_of_birth: str) -> dict[str, Any]:
         """Find policies by the insured's last name and date of birth (YYYY-MM-DD). Both are
         required. Searches last night's extract, so results can be up to a day old."""
-        await searched()
         return await gateway.search_policies(caller(), last_name, date_of_birth)
 
     @server.tool()

@@ -28,6 +28,7 @@ def edge_host(env: str) -> str:
 def test_the_gateway_answers_to_its_own_names(monkeypatch, host, status):
     monkeypatch.delenv("TURNSTILE_AGENTS_FILE", raising=False)
     monkeypatch.setenv("TURNSTILE_RESOURCE_URL", f"https://{PUBLIC}/turnstile/mcp")
+    monkeypatch.setenv("TURNSTILE_DEV", "1")
     monkeypatch.setenv("TURNSTILE_ALLOWED_HOSTS", f"{edge_host('test')}, {edge_host('prod')}")
     with TestClient(create_gateway_app(), base_url=f"https://{host}") as client:
         response = client.post(

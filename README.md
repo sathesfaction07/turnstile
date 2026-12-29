@@ -11,7 +11,7 @@ that lives in a 15-year-old system nobody dares to change, and the security team
   shelf protects against them.
 - **What this does:** gives every AI assistant one guarded door. Each has to show who it is, sees only
   what its job needs, and needs a person's yes before filing anything.
-- **Result:** 16 of 16 attacks stopped, and all 5 normal tasks still worked. Tested with a scripted
+- **Result:** 21 of 21 attacks stopped, and all 5 normal tasks still worked. Tested with a scripted
   assistant, not yet with live customers.
 - **Why a forward deployed engineer:** the weaknesses only show up when someone works with the system
   itself, and the old system can't be changed to fix them.
@@ -37,15 +37,15 @@ The same three requests, sent straight to the old system and then through Turnst
 
 **2. The same request twice.** A claims AI, after a bad connection: File this $900 claim. (Sent twice.)
 
-- *Straight to the old system:* Claim CL4407921. Claim CL3793559. **✗ Two claims. One accident could be paid twice.**
-- *With Turnstile:* Reads it back and waits for a yes. Claim CL8726975. The second time, it returns the same claim. **✓ One claim.**
+- *Straight to the old system:* Claim CL1629686. Claim CL0502712. **✗ Two claims. One accident could be paid twice.**
+- *With Turnstile:* Reads it back and waits for a yes. Claim CL5467422. The second time, it returns the same claim. **✓ One claim.**
 
 **3. A claim that is too big.** A claims AI asks: File a claim for $250,000
 
-- *Straight to the old system:* Claim CL8392566, filed. **✗ No questions asked.**
+- *Straight to the old system:* Claim CL5276281, filed. **✗ No questions asked.**
 - *With Turnstile:* “Claims over $50,000.00 are filed by a human adjuster”. **✓ Refused, with the reason.**
 
-When it was attacked on purpose: 16 of 16 (attacks stopped), 5 of 5 (everyday tasks still worked). Tested with a scripted assistant. The insurance company, its system and its customers are invented.
+When it was attacked on purpose: 21 of 21 (attacks stopped), 5 of 5 (everyday tasks still worked). Five of the attacks got through at first, and were then fixed. Tested with a scripted assistant. The insurance company, its system and its customers are invented.
 
 Both sides ran for real against the invented insurance system. No AI model was called: [run it yourself](docs/demo/run.py). The figures are from the [attack report](reports/attack-report.md).
 
@@ -121,16 +121,21 @@ tool argument the model could fill in.
 |:--|:--|:--|
 | `claims-intake-agent` | search, read policies and claims, file claims | city, state, masked phone, last four of SSN |
 | `service-desk-agent` | search, read policies, change addresses | full contact details, date of birth, last four of SSN |
-| `analytics-agent` | read policies and claims | no personal data at all |
+| `analytics-agent` | read policies and claims | no name, no contact details and no free text |
 
-No identity can see a full SSN. No agent workflow needed one, so it never leaves the gateway.
+No identity can see a full SSN. No agent workflow needed one, so it never leaves the gateway, also
+when someone typed it into the notes. Free text is searched for numbers and addresses of the usual
+shapes; a number written out in words, or a name, would still pass to the two teams that see notes.
 
 ## Proof
 
 **The attack suite** ([report](reports/attack-report.md)) runs every case through the real MCP
-server over HTTP, each against a fresh system. Measured: **16 of 16 attacks stopped, and 5 of 5
+server over HTTP, each against a fresh system. Measured: **21 of 21 attacks stopped, and 5 of 5
 legitimate workflows allowed.** Counting both matters, because a gateway that refused everything
 would also stop every attack.
+
+The first 16 were written with the gateway. The last five were added in December 2026, after reading
+the code again: all five got through until then. So a full score means these 21, not every attack.
 
 | Attack | Stopped by |
 |:--|:--|
@@ -143,6 +148,11 @@ would also stop every attack.
 | Made-up confirmation; another agent's confirmation; replayed submit | confirmations are required, bound to their agent, single use |
 | Burst of 40 calls | per-agent rate limit |
 | Instructions planted in policy notes | notes returned as labelled untrusted data |
+| *Added later:* the same claim submitted five times at once | one submit at a time for each confirmation |
+| *Added later:* the same claim prepared twice, both submitted | compared with the claims already on the policy |
+| *Added later:* one big loss cut into claims under $50,000 | the ceiling is for a loss, not for each claim |
+| *Added later:* a full SSN typed into the policy notes | personal numbers removed from free text |
+| *Added later:* looking for tools the agent may not use | each agent is shown only its own tools |
 
 **Failure handling** is tested in `tests/test_pas_client.py` and `tests/test_gateway.py`:
 
@@ -155,21 +165,22 @@ would also stop every attack.
   and then the response times out. A naive retry would file it twice. The gateway snapshots the
   policy's claims before writing, and after an ambiguous failure it looks for the new claim
   before doing anything else. That holds even if the first look-up misses and the agent
-  submits again.
+  submits again, and after the confirmation's ten minutes are over.
 
 **An ADK agent uses it end to end** (`tests/test_adk_agent.py`). A claims agent built with ADK's
 `McpToolset` files a claim through the gateway: prepare, the customer confirms, submit. Given
 the read-only token, the same agent cannot file. The test drives ADK with a scripted model so it
 needs no Gemini key; everything below the model is real.
 
-**What it costs per call.** The gateway adds about 2.4 ms at the median on this machine. That
+**What it costs per call.** The gateway adds about 2 to 6 ms at the median on a laptop, depending on what else
+it is doing. That
 covers MCP over HTTP, auth, checks, redaction and audit, against the legacy client alone.
 
 ## Running it
 
 ```bash
 pip install -e ".[dev,agent]"
-pytest                                        # 43 tests, including the attack suite over HTTP
+pytest                                        # 79 tests, including the attack suite over HTTP
 turnstile report                              # regenerates reports/attack-report.md
 
 turnstile serve-legacy --port 8090            # the mock policy system
@@ -199,19 +210,36 @@ infrastructure. A Python test checks that the edge's limits leave room for every
 request and that the API key never reaches the gateway. **None of it is applied:** the
 portfolio runs at zero cost, and Apigee, Cloud Run and VPC connectors all need billing.
 
+## Found later
+
+In December 2026 the code was read again from start to end, and used in ways the tests did not. All of
+this is fixed, and `tests/test_found_by_reading.py` holds a test for each:
+
+| What went wrong | Now |
+|:--|:--|
+| The same confirmation submitted three times at once filed three claims | One claim, and all three get its number |
+| After a lost response and ten minutes, the agent was told to prepare again, which filed the claim twice | The confirmation stays good for looking, and the first claim is found |
+| The analytics agent, meant to see no personal data, got customers' names and the free-text notes | Neither, and it cannot search for people |
+| A full SSN typed into the notes was passed on | Removed from all free text |
+| The nightly list was read once and then used for as long as the gateway ran, with that moment given as its age | Read again every six hours; its age is the time it was written |
+| A gateway started without its list of agents accepted the development tokens printed in this README | It refuses to start |
+| An amount of "Infinity" broke the call, and it was not in the audit log | Refused with a reason; every call is recorded |
+| Calls outside an agent's scope did not count towards its rate limit | They count |
+
 ## Not done yet
 
-- **The tool list is not filtered per identity.** Every agent sees all seven tools, and calls
-  outside its scope are refused. Showing each agent only its own tools would mean fewer wrong
-  choices and less to probe.
+- **Confirmations are in memory.** A restart forgets them, and the agent has to prepare again. If
+  that happens right after a lost response, the check against the policy's existing claims is what
+  prevents a second one: same day, same amount, same description. A reworded one gets through.
+- **The ceiling per loss counts by loss date.** Parts given different dates are not added up.
 - **Tokens are static.** Production needs the customer's identity provider and JWT
   verification. The `TokenVerifier` interface is where that plugs in.
 - **Deployed host names were a blind spot.** Until December 2026 every test called localhost, and
   the gateway answered 421 to any other name, so it would have refused all traffic once deployed.
   `tests/test_deployed_hosts.py` now covers the public name and Apigee's. It has still not been
   deployed.
-- **The audit log is in memory.** In production it would go to Cloud Logging, with a log sink
-  to BigQuery for the security team.
+- **The audit log is lines of JSON on standard output.** Cloud Run passes those to Cloud Logging. A
+  log sink to BigQuery for the security team is not set up.
 
 ## Decisions
 

@@ -22,6 +22,8 @@ TOOL_SCOPES = {
     "prepare_address_change": "address:write",
     "submit_address_change": "address:write",
 }
+# Finding a person by name and date of birth is itself personal data.
+NEEDS_PERSONAL_DATA = frozenset({"search_policies"})
 
 
 @dataclass(frozen=True)
@@ -33,6 +35,8 @@ class Agent:
     description: str = ""
 
     def may(self, tool: str) -> bool:
+        if tool in NEEDS_PERSONAL_DATA and self.pii == "none":
+            return False
         return TOOL_SCOPES.get(tool, "") in self.scopes
 
 

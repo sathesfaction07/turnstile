@@ -51,11 +51,11 @@ analytics. All three needed the policy administration system, a SOAP service fro
 
 | Claim | Evidence | Reproduce |
 |:--|:--|:--|
-| Attacks are stopped without blocking real work | **Measured:** 16 of 16 attacks stopped and 5 of 5 legitimate workflows allowed, through the real MCP server over HTTP | `turnstile report` |
+| Attacks are stopped without blocking real work | **Measured:** 21 of 21 attacks stopped (five of them were added after a second reading of the code, and got through before it) and 5 of 5 legitimate workflows allowed, through the real MCP server over HTTP | `turnstile report` |
 | The legacy system is protected from agent bursts | **Measured:** at most 3 concurrent requests reach it while 30 are in flight | `pytest tests/test_pas_client.py` |
-| A lost claim response never becomes a duplicate | **Measured:** one claim after a lost response, including when the first reconciliation misses and the agent submits again | `pytest tests/test_gateway.py` |
+| A lost claim response never becomes a duplicate | **Measured:** one claim after a lost response, including when the first reconciliation misses and the agent submits again, or five submits arrive at once | `pytest tests/test_gateway.py tests/test_found_by_reading.py` |
 | Identity comes from the token, not the model | The ADK agent's calls are all audited as `claims-intake-agent`; with the analytics token the same agent cannot file | `pytest tests/test_adk_agent.py` |
-| The gateway is cheap per call | **Measured:** about 2.4 ms added at the median on a laptop | `turnstile report` |
+| The gateway is cheap per call | **Measured:** about 2 to 6 ms added at the median on a laptop, depending on its load | `turnstile report` |
 | The edge and the gateway agree | The Apigee limits leave room for every legitimate request, and the API key is removed before the gateway | `pytest tests/test_apigee_bundle.py`, apigeelint in CI |
 
 ## What is not yet proven
@@ -82,13 +82,13 @@ analytics. All three needed the policy administration system, a SOAP service fro
   instance. More capacity needs a shared limiter, such as a Redis semaphore.
 - **Static tokens.** These are for development only. Production uses the identity provider's
   tokens, with JWT verification in the `TokenVerifier`.
-- **The tool list is not filtered by identity.** Calls outside an agent's scope are refused, but
-  the agent can still see that those tools exist.
+- **Splitting and rewording.** One loss cut into parts is caught when the parts have the same loss
+  date, and a repeated claim when its words are the same. The adjusters should know both limits.
 
 ## Feedback for the product team
 
 - **Per-identity tool lists:** MCP servers commonly need to show each client only the tools it
-  may call. A first-class hook in the SDK's tool listing, keyed by the verified token, would
+  may call. Here it took overriding the SDK's own listing method. A first-class hook in the SDK's tool listing, keyed by the verified token, would
   make least privilege the default.
 - **Confirmed writes as a pattern:** ADK has tool confirmation for a human in the loop. A
   matching server-side primitive (a confirmation id bound to a principal, single use) would let

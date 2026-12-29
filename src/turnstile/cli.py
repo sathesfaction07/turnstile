@@ -32,6 +32,10 @@ def create_gateway_app():
     from turnstile.stack import DEV_AGENTS
 
     agents_file = os.environ.get("TURNSTILE_AGENTS_FILE", "")
+    if not agents_file and os.environ.get("TURNSTILE_DEV") != "1":
+        # The development tokens are printed in the README. A deployment that forgot its
+        # registry would have let in anyone who read it.
+        raise RuntimeError("set TURNSTILE_AGENTS_FILE (or TURNSTILE_DEV=1 on your own computer)")
     registry = (
         Registry.from_json(Path(agents_file)) if agents_file else Registry.from_tokens(DEV_AGENTS)
     )
@@ -43,7 +47,7 @@ def create_gateway_app():
     resource = os.environ.get("TURNSTILE_RESOURCE_URL", "http://127.0.0.1:8080/mcp")
     listed = os.environ.get("TURNSTILE_ALLOWED_HOSTS", "").split(",")
     hosts = tuple(h.strip() for h in listed if h.strip())
-    return create_app(Gateway(pas, AuditLog()), registry, resource, hosts)
+    return create_app(Gateway(pas, AuditLog(stream=sys.stdout)), registry, resource, hosts)
 
 
 def _serve(args: argparse.Namespace) -> int:
@@ -53,6 +57,8 @@ def _serve(args: argparse.Namespace) -> int:
     os.environ.setdefault("TURNSTILE_RESOURCE_URL", f"http://127.0.0.1:{args.port}/mcp")
     if args.agents:
         os.environ["TURNSTILE_AGENTS_FILE"] = args.agents
+    else:
+        os.environ.setdefault("TURNSTILE_DEV", "1")  # listens on this computer only
     print(f"Turnstile MCP gateway on http://127.0.0.1:{args.port}/mcp")
     uvicorn.run(create_gateway_app(), host="127.0.0.1", port=args.port)
     return 0

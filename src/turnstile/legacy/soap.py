@@ -12,6 +12,8 @@ import secrets
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from email.utils import format_datetime
 from typing import Any, ClassVar
 
 from starlette.applications import Starlette
@@ -59,6 +61,7 @@ class LegacySystem:
         self.in_flight = 0
         self.calls: list[str] = []
         self.peak_in_flight = 0
+        self.extract_written = datetime.now(UTC)
 
     def extract(self) -> str:
         return nightly_extract(self.policies)
@@ -245,7 +248,8 @@ def create_app(system: LegacySystem) -> Starlette:
         return Response(body, status_code=status, media_type="text/xml")
 
     async def extract(_: Request) -> Response:
-        return Response(system.extract(), media_type="text/csv")
+        written = format_datetime(system.extract_written, usegmt=True)
+        return Response(system.extract(), media_type="text/csv", headers={"last-modified": written})
 
     return Starlette(
         routes=[Route("/pas", pas, methods=["POST"]), Route("/extract/policies.csv", extract)]

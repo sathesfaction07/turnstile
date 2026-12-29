@@ -19,9 +19,12 @@ structure of the envelope it travels in.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from datetime import datetime
+from email.utils import parsedate_to_datetime
 
 import httpx
 
@@ -29,6 +32,10 @@ from turnstile.legacy.soap import PAS_NS, SOAP_NS
 
 RETRYABLE_CODES = {"SystemBusy", "InternalError", "Timeout", "HTTP503", "Transport"}
 WRITE_OPS = {"FileClaim", "UpdateAddress"}
+# How many requests the current tool call has sent. Whoever wants to know puts a counter here.
+calls_made: contextvars.ContextVar[list[int] | None] = contextvars.ContextVar(
+    "calls_made", default=None
+)
 
 
 class LegacyError(Exception):
@@ -81,10 +88,27 @@ class PasClient:
     def breaker_open(self) -> bool:
         return time.monotonic() < self._open_until
 
-    async def extract(self) -> str:
-        response = await self._http.get("/extract/policies.csv")
-        response.raise_for_status()
-        return response.text
+    async def extract(self) -> tuple[str, datetime | None]:
+        """The nightly list, and when it was written if the server says so. It takes one of the
+        places: the limit on requests at once is for all of them."""
+        async with self._slots:
+            self._count()
+            try:
+                response = await self._http.get("/extract/policies.csv")
+                response.raise_for_status()
+            except httpx.HTTPError as exc:
+                raise LegacyError("Transport", str(exc)) from exc
+        try:
+            written = parsedate_to_datetime(response.headers["last-modified"]).astimezone()
+        except (KeyError, ValueError):
+            written = None
+        return response.text, written.replace(tzinfo=None) if written else None
+
+    def _count(self) -> None:
+        self.stats.calls += 1
+        mine = calls_made.get()
+        if mine is not None:
+            mine[0] += 1
 
     async def call(self, op: str, **fields: str) -> ET.Element:
         """Run one operation; return the response element, or raise LegacyError."""
@@ -102,18 +126,19 @@ class PasClient:
     async def _with_ticket(self, op: str, fields: dict[str, str]) -> ET.Element:
         if not self._ticket:
             await self._login()
+        used = self._ticket
         try:
-            return await self._send(op, {"Ticket": self._ticket, **fields})
+            return await self._send(op, {"Ticket": used, **fields})
         except LegacyError as error:
             if error.code != "InvalidTicket":
                 raise
-            await self._login(force=True)
+            await self._login(expired=used)
             return await self._send(op, {"Ticket": self._ticket, **fields})
 
-    async def _login(self, force: bool = False) -> None:
+    async def _login(self, expired: str = "") -> None:
         async with self._login_lock:
-            if self._ticket and not force:
-                return
+            if self._ticket and self._ticket != expired:
+                return  # another call has already logged in again
             response = await self._send("Login", {"User": self._user, "Password": self._password})
             self._ticket = _find(response, "Ticket")
             self.stats.logins += 1
@@ -123,7 +148,7 @@ class PasClient:
             self.stats.breaker_rejections += 1
             raise LegacyError("CircuitOpen", "the policy system is failing; not calling it")
         async with self._slots:
-            self.stats.calls += 1
+            self._count()
             try:
                 response = await self._http.post(
                     "/pas", content=_envelope(op, fields), headers={"Content-Type": "text/xml"}

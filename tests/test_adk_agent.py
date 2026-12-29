@@ -110,7 +110,7 @@ def test_an_adk_agent_files_a_claim_through_the_gateway():
     before = len(p.claims)
     with serving(st) as url:
         model, said = asyncio.run(_conversation(url, "dev-claims-token", p.policy_no))
-    assert "prepare_claim" in model.tools_seen and "prepare_address_change" in model.tools_seen
+    assert "prepare_claim" in model.tools_seen and "prepare_address_change" not in model.tools_seen
     assert len(p.claims) == before + 1 and p.claims[-1].amount_cents == 180000
     assert p.claims[-1].claim_no in said[-1]
     agents = {e["agent"] for e in st.gateway.audit.entries}
@@ -122,7 +122,9 @@ def test_the_same_agent_with_a_read_only_token_cannot_file():
     p = next(x for x in st.legacy.policies.values() if x.status == "A")
     before = len(p.claims)
     with serving(st) as url:
-        asyncio.run(_conversation(url, "dev-analytics-token", p.policy_no))
+        model, _ = asyncio.run(_conversation(url, "dev-analytics-token", p.policy_no))
+    # The script asks for prepare_claim anyway; the agent was never given it, so nothing is sent.
+    # The attack suite sends the call without an agent, and the gateway refuses it.
+    assert model.tools_seen == ["get_policy", "list_claims"]
     assert len(p.claims) == before
-    refused = [e for e in st.gateway.audit.entries if e["tool"] == "prepare_claim"]
-    assert refused and refused[0]["code"] == "denied"
+    assert not [e for e in st.gateway.audit.entries if e["tool"] == "prepare_claim"]
